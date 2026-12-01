@@ -13,7 +13,8 @@ namespace Testing is
         /// The program's tests, ordered by name. Each is named by its class
         /// and method, or by its namespace and function for a global test,
         /// and runs on a new instance of its class where it is an instance
-        /// method.
+        /// method. Its location is that class or namespace: reflection does
+        /// not say where a test is declared.
         tests() -> TEST_CASE[] static is
             let empty: ARRAY[object?] = []
             let flags = BindingFlags.PUBLIC | BindingFlags.NON_PUBLIC | BindingFlags.INSTANCE | BindingFlags.STATIC | BindingFlags.DECLARED_ONLY
