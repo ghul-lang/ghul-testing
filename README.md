@@ -34,8 +34,8 @@ assert same_items(sorted([3, 1, 2]), [1, 2, 3])
 
 `Testing.RUNNER.run(tests, arguments)` runs a list of `Testing.TEST_CASE`s,
 one after another, and returns the exit status for the program to end with.
-A `TEST_CASE` is a test's qualified name, where it is declared, and the code
-that runs it.
+A `TEST_CASE` is a test's qualified name, the location the runner reports for
+it, and the code that runs it.
 
 ```ghul
 use Testing
@@ -83,8 +83,11 @@ It takes these arguments:
 | `--format text` | writes a line for each failure and a summary |
 
 The TAP output is a plan and a line for each test. A failure is followed by a
-YAML block holding its `message` and `at`, where the test is declared, and
-`error: true` where the test threw something other than a failed `assert`.
+YAML block holding its `message`, `at`, the test case's location, and
+`error: true` where the test threw something other than a failed `assert`. For
+a test `DISCOVERY` found, `at` is the test's owner: its class, or the namespace
+of a global test, since reflection does not say where a test is declared. A
+failed `assert`'s `message` starts with the file and position of the `assert`.
 
 The exit status is 0 when every test passed, 1 when any failed, and 2 when an
 argument is not understood or no test is selected.

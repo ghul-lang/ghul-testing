@@ -7,23 +7,25 @@ namespace Testing is
     use Testing.Internal.TAP_REPORT
     use Testing.Internal.TEXT_REPORT
 
-    /// A test the runner can run: its name, where it is declared, and the
-    /// code that runs it. A test passes when its body returns. It fails when
-    /// an `assert` in it fails, and is in error when it throws anything else.
+    /// A test the runner can run: its name, the location the runner reports
+    /// for it, and the code that runs it. A test passes when its body
+    /// returns. It fails when an `assert` in it fails, and is in error when
+    /// it throws anything else.
     class TEST_CASE is
         /// The test's qualified name, which filters match against.
         name: string
 
-        /// Where the test is declared, as the runner reports it.
+        /// The location the runner reports for the test, as `at` beside a
+        /// failure.
         location: string
 
         /// Runs the test.
         body: () -> void
 
-        /// A test named `name`, declared at `location`, run by `body`.
+        /// A test named `name`, reported at `location`, run by `body`.
         ///
         /// - name: the test's qualified name
-        /// - location: where it is declared
+        /// - location: the location to report for it
         /// - body: the code that runs it
         init(name: string, location: string, body: () -> void) is
             self.name = name
