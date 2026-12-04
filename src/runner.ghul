@@ -34,7 +34,7 @@ namespace Testing is
         si
     si
 
-    /// Runs tests one after another and reports each.
+    /// Runs tests and reports each, in the order given.
     ///
     /// The arguments it takes:
     /// - `--filter <pattern>` runs only the tests whose name matches the
@@ -43,6 +43,16 @@ namespace Testing is
     /// - `--shard <i>/<n>` runs the i-th of n slices of the selected tests,
     ///   counting from 1, so that n processes run them all between them
     /// - `--list` writes the selected tests' names instead of running them
+    /// - `--parallel <n>` runs the tests on n threads. Tests reported at the
+    ///   same location run in order on one thread; a discovered test's
+    ///   location is its class or namespace, so a class's tests share an
+    ///   instance's order as they do run one at a time. Reports still come
+    ///   in the order the tests were given. wasm has one thread, so there it
+    ///   runs them one at a time
+    /// - `--timeout <seconds>` stops the run when a test has not finished
+    ///   after that many seconds: the test is reported as failed and the
+    ///   run ends with status 1, leaving its thread behind, since a thread
+    ///   cannot be stopped. Not on wasm, which has no thread to watch from
     /// - `--format tap` (the default) writes TAP version 14; `--format text`
     ///   writes each failure and a summary
     class RUNNER is
@@ -90,27 +100,42 @@ namespace Testing is
             fi
 
             let report: Report = if options.text then TEXT_REPORT() else TAP_REPORT() fi
-            let failed mut = 0
+            let tally = TALLY(report)
 
             report.start(selected.count)
 
-            for i in 0..selected.count do
-                let test = selected[i]
-                let failure = _run(test)
+            if options.threaded then
+                _run_threaded(selected, options, tally)
+            else
+                for test in selected do
+                    tally.record(test, _run(test))
+                od
+            fi
 
-                if let f = failure then
-                    failed = failed + 1
-                    report.failed(i + 1, test, f)
-                else
-                    report.passed(i + 1, test)
-                fi
-            od
+            if tally.stopped then
+                return 1
+            fi
 
-            report.finish(selected.count - failed, failed)
+            report.finish(tally.passed, tally.failed)
 
-            return if failed == 0 then 0 else 1 fi
+            return if tally.failed == 0 then 0 else 1 fi
         si
 
+        @IF.not.wasm()
+        _run_threaded(selected: LIST[TEST_CASE], options: RUN_OPTIONS, tally: TALLY) static is
+            Testing.Internal.THREADED_RUN(selected, options.parallel, options.timeout_seconds).run(tally)
+        si
+
+        @IF.wasm()
+        _run_threaded(selected: LIST[TEST_CASE], options: RUN_OPTIONS, tally: TALLY) static is
+            for test in selected do
+                tally.record(test, _run(test))
+            od
+        si
+
+        /// Runs `test`, answering what it threw, or null where it returned.
+        ///
+        /// - test: the test to run
         _run(test: TEST_CASE) -> Ghul.Exception? static is
             try
                 test.body()
@@ -126,8 +151,192 @@ si
 namespace Testing.Internal is
     use IO.Std
     use Collections.LIST
+    use Collections.MAP
 
     use Testing.TEST_CASE
+
+    /// Counts a run's outcomes as they are reported, numbering the tests in
+    /// the order they were given.
+    class TALLY is
+        _report: Report
+        _number: int
+
+        /// How many tests passed so far.
+        passed: int
+
+        /// How many tests failed so far.
+        failed: int
+
+        /// Whether the run was stopped by a test that did not finish.
+        stopped: bool
+
+        init(report: Report) is
+            _report = report
+        si
+
+        /// Reports the next test, which threw `failure`, or passed where it is null.
+        ///
+        /// - test: the test
+        /// - failure: what it threw, or null
+        record(test: TEST_CASE, failure: Ghul.Exception?) is
+            _number = _number + 1
+
+            if let f = failure then
+                failed = failed + 1
+                _report.failed(_number, test, f)
+            else
+                passed = passed + 1
+                _report.passed(_number, test)
+            fi
+        si
+
+        /// Reports the next test as not finishing within `seconds`, and stops the run.
+        ///
+        /// - test: the test
+        /// - seconds: the timeout it outlasted
+        hung(test: TEST_CASE, seconds: int) is
+            _number = _number + 1
+            stopped = true
+            _report.hung(_number, test, seconds, passed, failed)
+        si
+    si
+
+    // One test of a threaded run: where it has got to, when it started and
+    // what it threw. The worker writes `started` and `failure` before it
+    // stores the state that says they are there, and the reporting thread
+    // loads the state before it reads them.
+    @IF.not.wasm()
+    class SLOT is
+        test: TEST_CASE
+        state: Concurrency.AtomicInt
+        started: long field
+        failure: Ghul.Exception? field
+
+        WAITING: int static => 0
+        RUNNING: int static => 1
+        DONE: int static => 2
+
+        init(test: TEST_CASE) is
+            self.test = test
+            state = Concurrency.AtomicInt(WAITING)
+        si
+    si
+
+    // Runs tests on worker threads, a group of tests sharing a location at a
+    // time, and reports them in order from the calling thread as they finish.
+    @IF.not.wasm()
+    class THREADED_RUN is
+        _slots: LIST[SLOT]
+        _groups: LIST[LIST[SLOT]]
+        _threads: int
+        _timeout_seconds: int
+        _next_group: Concurrency.AtomicInt
+
+        // How long the reporting thread waits between looks at the workers.
+        POLL_MILLISECONDS: int static => 10
+
+        init(tests: LIST[TEST_CASE], threads: int, timeout_seconds: int) is
+            _slots = LIST[SLOT]()
+            _groups = LIST[LIST[SLOT]]()
+            _threads = threads
+            _timeout_seconds = timeout_seconds
+            _next_group = Concurrency.AtomicInt(0)
+
+            let by_location = MAP[string, LIST[SLOT]]()
+
+            for test in tests do
+                let slot = SLOT(test)
+
+                _slots.add(slot)
+
+                if let group = by_location.get(test.location) then
+                    group.add(slot)
+                else
+                    let group = LIST[SLOT]([slot])
+
+                    by_location[test.location] = group
+                    _groups.add(group)
+                fi
+            od
+        si
+
+        run(tally: TALLY) is
+            let workers = if _threads < _groups.count then _threads else _groups.count fi
+
+            for _ in 0..workers do
+                Concurrency.start(() is _work() si)
+            od
+
+            let next mut = 0
+
+            while next < _slots.count do
+                let slot = _slots[next]
+
+                if slot.state.load() == SLOT.DONE then
+                    tally.record(slot.test, slot.failure)
+                    next = next + 1
+                elif let hung = _hung(next) then
+                    // Everything before it in order has been reported, so it
+                    // is reported next and the run stops.
+                    while _slots[next] != hung do
+                        let done = _slots[next]
+
+                        if done.state.load() != SLOT.DONE then
+                            break
+                        fi
+
+                        tally.record(done.test, done.failure)
+                        next = next + 1
+                    od
+
+                    tally.hung(hung.test, _timeout_seconds)
+                    return
+                else
+                    Concurrency.sleep(POLL_MILLISECONDS).wait()
+                fi
+            od
+        si
+
+        // The first running test, from `from` on, that has run for longer
+        // than the timeout, or null where there is none or no timeout.
+        _hung(from: int) -> SLOT? is
+            if _timeout_seconds <= 0 then
+                return null
+            fi
+
+            let limit = cast long(_timeout_seconds) * 10_000_000L
+            let now = Time.DateTime.now.ticks
+
+            for i in from.._slots.count do
+                let slot = _slots[i]
+
+                if slot.state.load() == SLOT.RUNNING /\ now - slot.started > limit then
+                    return slot
+                fi
+            od
+
+            return null
+        si
+
+        // A worker: takes the next group not yet taken and runs its tests in
+        // order, until every group is taken.
+        _work() is
+            do
+                let index = _next_group.add(1) - 1
+
+                if index >= _groups.count then
+                    break
+                fi
+
+                for slot in _groups[index] do
+                    slot.started = Time.DateTime.now.ticks
+                    slot.state.store(SLOT.RUNNING)
+                    slot.failure = Testing.RUNNER._run(slot.test)
+                    slot.state.store(SLOT.DONE)
+                od
+            od
+        si
+    si
 
     /// How a run reports its tests.
     trait Report is
@@ -142,6 +351,10 @@ namespace Testing.Internal is
 
         /// Called once, after the last test.
         finish(passed: int, failed: int)
+
+        /// Called in place of `finish` when the test numbered `number` has
+        /// not finished after `seconds`, which ends the run.
+        hung(number: int, test: TEST_CASE, seconds: int, passed: int, failed: int)
     si
 
     /// Writes a run as TAP version 14: a plan, a line for each test, and for
@@ -176,6 +389,19 @@ namespace Testing.Internal is
 
         finish(passed: int, failed: int) is
         si
+
+        hung(number: int, test: TEST_CASE, seconds: int, passed: int, failed: int) is
+            Std.write_line("not ok {number} - {test.name}")
+            Std.write_line("  ---")
+            Std.write_line("  message: {_quoted(_not_finished(seconds))}")
+            Std.write_line("  error: true")
+            Std.write_line("  at: {_quoted(test.location)}")
+            Std.write_line("  ...")
+            Std.write_line("Bail out! {test.name} {_not_finished(seconds)}")
+        si
+
+        _not_finished(seconds: int) -> string =>
+            if seconds == 1 then "did not finish within 1 second" else "did not finish within {seconds} seconds" fi
 
         // A YAML double-quoted scalar.
         _quoted(text: string) -> string is
@@ -225,13 +451,20 @@ namespace Testing.Internal is
         finish(passed: int, failed: int) is
             Std.write_line("{passed} passed, {failed} failed")
         si
+
+        hung(number: int, test: TEST_CASE, seconds: int, passed: int, failed: int) is
+            let limit = if seconds == 1 then "1 second" else "{seconds} seconds" fi
+
+            Std.write_line("{test.name} hung: did not finish within {limit} ({test.location})")
+            Std.write_line("{passed} passed, {failed} failed, and the run stopped at {test.name}")
+        si
     si
 
     /// The options a run was given, read from its arguments.
     class RUN_OPTIONS is
         /// What `RUNNER.run` accepts, as written in an error report.
         usage: string static =>
-            "arguments: [--filter <pattern>]... [--shard <i>/<n>] [--list] [--format tap|text]"
+            "arguments: [--filter <pattern>]... [--shard <i>/<n>] [--parallel <n>] [--timeout <seconds>] [--list] [--format tap|text]"
 
         /// Why the arguments were refused, or null where they were not.
         problem: string?
@@ -241,6 +474,16 @@ namespace Testing.Internal is
 
         /// Whether to report as text rather than TAP.
         text: bool
+
+        /// How many threads to run the tests on.
+        parallel: int
+
+        /// How long a test may run before the run stops, or 0 for no limit.
+        timeout_seconds: int
+
+        /// Whether the tests run on threads of their own, which they do for
+        /// more than one thread or a timeout.
+        threaded: bool => parallel > 1 \/ timeout_seconds > 0
 
         _filters: LIST[string]
         _shard: int
@@ -253,6 +496,7 @@ namespace Testing.Internal is
             _filters = LIST[string]()
             _shard = 1
             _shards = 1
+            parallel = 1
 
             let i mut = 0
 
@@ -261,7 +505,7 @@ namespace Testing.Internal is
 
                 if argument =~ "--list" then
                     list = true
-                elif argument =~ "--filter" \/ argument =~ "--shard" \/ argument =~ "--format" then
+                elif argument =~ "--filter" \/ argument =~ "--shard" \/ argument =~ "--format" \/ argument =~ "--parallel" \/ argument =~ "--timeout" then
                     if i + 1 >= arguments.count then
                         problem = "{argument} needs a value"
                         return
@@ -280,6 +524,23 @@ namespace Testing.Internal is
                             text = false
                         else
                             problem = "unknown format {value}"
+                            return
+                        fi
+                    elif argument =~ "--parallel" then
+                        if let n = _number(value) /\ n >= 1 then
+                            parallel = n
+                        else
+                            problem = "--parallel needs a number of threads, at least 1: {value}"
+                            return
+                        fi
+                    elif argument =~ "--timeout" then
+                        if !_has_threads() then
+                            problem = "--timeout needs a thread to watch from, which wasm does not have"
+                            return
+                        elif let n = _number(value) /\ n >= 1 then
+                            timeout_seconds = n
+                        else
+                            problem = "--timeout needs a number of seconds, at least 1: {value}"
                             return
                         fi
                     elif !_read_shard(value) then
@@ -316,6 +577,12 @@ namespace Testing.Internal is
         ///
         /// - position: its place among the tests the filters select
         in_shard(position: int) -> bool => position % _shards == _shard - 1
+
+        @IF.not.wasm()
+        _has_threads() -> bool => true
+
+        @IF.wasm()
+        _has_threads() -> bool => false
 
         _read_shard(value: string) -> bool is
             let parts = value.split(['/'])
