@@ -1,0 +1,9 @@
+{
+    "name": "threads",
+    "targets": ["llvm"],
+    "sources": ["*.ghul"],
+    "dependencies": {
+        "ghul-runtime": { "version": ">=42.4.0" },
+        "ghul-testing": { "path": "../.." }
+    }
+}

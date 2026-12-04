@@ -1,5 +1,5 @@
-// The runner over a small table: every format, filter, shard and list,
-// the exit status of each run, and the arguments it refuses.
+// The runner over a small table: every format, filter, shard, list and
+// thread count, the exit status of each run, and the arguments it refuses.
 use default
 use Testing
 
@@ -29,3 +29,8 @@ run("no match", ["--filter", "Nothing"])
 run("unknown argument", ["--verbose"])
 run("bad shard", ["--shard", "3/2"])
 run("missing value", ["--filter"])
+run("parallel", ["--parallel", "3"])
+run("parallel text", ["--parallel", "2", "--format", "text"])
+run("parallel more threads than tests", ["--parallel", "9", "--filter", "Text.*", "--format", "text"])
+run("parallel zero", ["--parallel", "0"])
+run("parallel not a number", ["--parallel", "two"])

@@ -33,7 +33,8 @@ assert same_items(sorted([3, 1, 2]), [1, 2, 3])
 ## The runner
 
 `Testing.RUNNER.run(tests, arguments)` runs a list of `Testing.TEST_CASE`s,
-one after another, and returns the exit status for the program to end with.
+one after another unless told otherwise, and returns the exit status for the
+program to end with.
 A `TEST_CASE` is a test's qualified name, the location the runner reports for
 it, and the code that runs it.
 
@@ -79,6 +80,8 @@ It takes these arguments:
 | `--filter <pattern>` | runs only the tests whose name matches; `*` matches any run of characters and `?` any one; given more than once, a test matching any of them runs |
 | `--shard <i>/<n>` | runs the i-th of n slices of the selected tests, from 1, so n processes run them all between them |
 | `--list` | writes the selected tests' names instead of running them |
+| `--parallel <n>` | runs the tests on n threads; tests reported at the same location, a discovered test's class, run in order on one thread, and reports still come in the order given. wasm runs them one at a time |
+| `--timeout <seconds>` | stops the run when a test has not finished after that long, reporting it as failed and ending with status 1; the test's thread is left behind, since a thread cannot be stopped. Not on wasm |
 | `--format tap` | writes TAP version 14, the default |
 | `--format text` | writes a line for each failure and a summary |
 

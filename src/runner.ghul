@@ -6,6 +6,8 @@ namespace Testing is
     use Testing.Internal.RUN_OPTIONS
     use Testing.Internal.TAP_REPORT
     use Testing.Internal.TEXT_REPORT
+    use Testing.Internal.TALLY
+    use Testing.Internal.ATTEMPT
 
     /// A test the runner can run: its name, the location the runner reports
     /// for it, and the code that runs it. A test passes when its body
@@ -108,7 +110,7 @@ namespace Testing is
                 _run_threaded(selected, options, tally)
             else
                 for test in selected do
-                    tally.record(test, _run(test))
+                    tally.record(test, ATTEMPT.run(test))
                 od
             fi
 
@@ -129,21 +131,8 @@ namespace Testing is
         @IF.wasm()
         _run_threaded(selected: LIST[TEST_CASE], options: RUN_OPTIONS, tally: TALLY) static is
             for test in selected do
-                tally.record(test, _run(test))
+                tally.record(test, ATTEMPT.run(test))
             od
-        si
-
-        /// Runs `test`, answering what it threw, or null where it returned.
-        ///
-        /// - test: the test to run
-        _run(test: TEST_CASE) -> Ghul.Exception? static is
-            try
-                test.body()
-            catch e: Ghul.Exception
-                return e
-            yrt
-
-            return null
         si
     si
 si
@@ -154,6 +143,22 @@ namespace Testing.Internal is
     use Collections.MAP
 
     use Testing.TEST_CASE
+
+    /// Runs one test.
+    class ATTEMPT is
+        /// Runs `test`, answering what it threw, or null where it returned.
+        ///
+        /// - test: the test to run
+        run(test: TEST_CASE) -> Ghul.Exception? static is
+            try
+                test.body()
+            catch e: Ghul.Exception
+                return e
+            yrt
+
+            return null
+        si
+    si
 
     /// Counts a run's outcomes as they are reported, numbering the tests in
     /// the order they were given.
@@ -209,8 +214,8 @@ namespace Testing.Internal is
     class SLOT is
         test: TEST_CASE
         state: Concurrency.AtomicInt
-        started: long field
-        failure: Ghul.Exception? field
+        started: long public
+        failure: Ghul.Exception? public
 
         WAITING: int static => 0
         RUNNING: int static => 1
@@ -231,6 +236,7 @@ namespace Testing.Internal is
         _threads: int
         _timeout_seconds: int
         _next_group: Concurrency.AtomicInt
+        _clock: Time.Stopwatch
 
         // How long the reporting thread waits between looks at the workers.
         POLL_MILLISECONDS: int static => 10
@@ -241,6 +247,7 @@ namespace Testing.Internal is
             _threads = threads
             _timeout_seconds = timeout_seconds
             _next_group = Concurrency.AtomicInt(0)
+            _clock = Time.Stopwatch.start_new()
 
             let by_location = MAP[string, LIST[SLOT]]()
 
@@ -249,13 +256,13 @@ namespace Testing.Internal is
 
                 _slots.add(slot)
 
-                if let group = by_location.get(test.location) then
-                    group.add(slot)
+                if by_location.contains_key(test.location) then
+                    by_location[test.location].add(slot)
                 else
-                    let group = LIST[SLOT]([slot])
+                    let created = LIST[SLOT]([slot])
 
-                    by_location[test.location] = group
-                    _groups.add(group)
+                    by_location[test.location] = created
+                    _groups.add(created)
                 fi
             od
         si
@@ -264,7 +271,7 @@ namespace Testing.Internal is
             let workers = if _threads < _groups.count then _threads else _groups.count fi
 
             for _ in 0..workers do
-                Concurrency.start(() is _work() si)
+                Concurrency.start(() => _work())
             od
 
             let next mut = 0
@@ -276,19 +283,8 @@ namespace Testing.Internal is
                     tally.record(slot.test, slot.failure)
                     next = next + 1
                 elif let hung = _hung(next) then
-                    // Everything before it in order has been reported, so it
-                    // is reported next and the run stops.
-                    while _slots[next] != hung do
-                        let done = _slots[next]
-
-                        if done.state.load() != SLOT.DONE then
-                            break
-                        fi
-
-                        tally.record(done.test, done.failure)
-                        next = next + 1
-                    od
-
+                    // The run stops here, so the test that hung is reported
+                    // next, even where tests before it have not finished.
                     tally.hung(hung.test, _timeout_seconds)
                     return
                 else
@@ -304,8 +300,8 @@ namespace Testing.Internal is
                 return null
             fi
 
-            let limit = cast long(_timeout_seconds) * 10_000_000L
-            let now = Time.DateTime.now.ticks
+            let limit = long(_timeout_seconds) * 1000L
+            let now = _clock.elapsed_milliseconds
 
             for i in from.._slots.count do
                 let slot = _slots[i]
@@ -329,9 +325,9 @@ namespace Testing.Internal is
                 fi
 
                 for slot in _groups[index] do
-                    slot.started = Time.DateTime.now.ticks
+                    slot.started = _clock.elapsed_milliseconds
                     slot.state.store(SLOT.RUNNING)
-                    slot.failure = Testing.RUNNER._run(slot.test)
+                    slot.failure = ATTEMPT.run(slot.test)
                     slot.state.store(SLOT.DONE)
                 od
             od

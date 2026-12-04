@@ -1,0 +1,79 @@
+// Runs on threads: tests at different locations at once, tests at one
+// location in order, reports in the order given whatever finishes first,
+// and a test that does not finish. Shared with dotnet-tests.
+namespace ThreadCases is
+    use IO.Std.write_line
+    use Collections.LIST
+
+    use Testing.RUNNER
+    use Testing.TEST_CASE
+
+    class CASES is
+        run_all() static is
+            // The first test passes only if the second runs while it waits.
+            let started = Concurrency.AtomicInt(0)
+            let together = [
+                TEST_CASE("Waits.for_the_other", "waits.ghul: 1,1", () => (assert _waited_for(started))),
+                TEST_CASE("Starts.the_other", "starts.ghul: 1,1", () => started.store(1))
+            ]
+
+            _run("together", together, ["--parallel", "2"])
+
+            // Tests at one location run in order on one thread; the slow
+            // ones finish last but are reported in place, a failure among them.
+            let order = LIST[int]()
+            let shuffled = [
+                TEST_CASE("Same.first", "same.ghul: 1,1", () => (_pause(60); order.add(1))),
+                TEST_CASE("Fast.one", "fast.ghul: 1,1", () => (assert true)),
+                TEST_CASE("Same.second", "same.ghul: 1,1", () => (_pause(30); assert same_order(order, [1]); order.add(2))),
+                TEST_CASE("Fast.fails", "fast.ghul: 2,1", () => throw Ghul.AssertFailedException("fails beside the others")),
+                TEST_CASE("Same.third", "same.ghul: 1,1", () => (assert same_order(order, [1, 2])))
+            ]
+
+            _run("in order", shuffled, ["--parallel", "3"])
+            order.clear()
+            _run("in order, text", shuffled, ["--parallel", "3", "--format", "text"])
+
+            // A test that never finishes stops the run after the timeout.
+            let hanging = [
+                TEST_CASE("Quick.passes", "quick.ghul: 1,1", () => (assert true)),
+                TEST_CASE("Slow.hangs", "slow.ghul: 1,1", () => _hang()),
+                TEST_CASE("Later.is_not_reported", "later.ghul: 1,1", () => (assert true))
+            ]
+
+            _run("timeout", hanging, ["--parallel", "2", "--timeout", "1"])
+            _run("timeout, text", hanging, ["--timeout", "1", "--format", "text"])
+            _run("timeout zero", hanging, ["--timeout", "0"])
+        si
+
+        _run(label: string, tests: TEST_CASE[], arguments: string[]) static is
+            write_line("== {label}")
+            let status = RUNNER.run(tests, arguments)
+            write_line("== status {status}")
+        si
+
+        _waited_for(flag: Concurrency.AtomicInt) -> bool static is
+            for _ in 0..500 do
+                if flag.load() == 1 then
+                    return true
+                fi
+
+                _pause(10)
+            od
+
+            return false
+        si
+
+        _pause(milliseconds: int) static is
+            Concurrency.sleep(milliseconds).wait()
+        si
+
+        _hang() static is
+            do
+                _pause(100)
+            od
+        si
+
+        same_order(actual: LIST[int], expected: int[]) -> bool static => Testing.same_items(actual, expected)
+    si
+si
