@@ -63,3 +63,36 @@ Text.throws
 == status 2
 == missing value
 == status 2
+== parallel
+TAP version 14
+1..5
+ok 1 - Maths.adds
+not ok 2 - Maths.subtracts
+  ---
+  message: "three less one"
+  at: "maths.ghul: 5,1"
+  ...
+ok 3 - Text.joins
+not ok 4 - Text.throws
+  ---
+  message: "line one\nline \"two\""
+  error: true
+  at: "text.ghul: 9,1"
+  ...
+ok 5 - Text.checks
+== status 1
+== parallel text
+Maths.subtracts failed: three less one (maths.ghul: 5,1)
+Text.throws threw: line one
+line "two" (text.ghul: 9,1)
+3 passed, 2 failed
+== status 1
+== parallel more threads than tests
+Text.throws threw: line one
+line "two" (text.ghul: 9,1)
+2 passed, 1 failed
+== status 1
+== parallel zero
+== status 2
+== parallel not a number
+== status 2

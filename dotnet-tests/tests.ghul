@@ -44,6 +44,10 @@ namespace Probe is
         IO.Std.write_line("status {Testing.RUNNER.run(Testing.DISCOVERY.tests(), ["--list"])}")
         IO.Std.write_line("== text")
         IO.Std.write_line("status {Testing.RUNNER.run(Testing.DISCOVERY.tests(), ["--format", "text"])}")
+        IO.Std.write_line("== parallel")
+        IO.Std.write_line("status {Testing.RUNNER.run(Testing.DISCOVERY.tests(), ["--parallel", "4", "--format", "text"])}")
+
+        ThreadCases.CASES.run_all()
 
         return 0
     si
