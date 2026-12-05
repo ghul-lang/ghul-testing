@@ -125,6 +125,12 @@ A project compiles the library in by declaring it as a dependency in its
 }
 ```
 
+A .NET project references the `ghul.testing` package from NuGet instead:
+
+```xml
+<PackageReference Include="ghul.testing" Version="0.7.0" />
+```
+
 ## Building and testing
 
 The tests are projects under `tests/`, each with the output it must print in

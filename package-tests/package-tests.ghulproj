@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The tests dotnet-tests runs, compiled against the packed ghul.testing
+       package rather than the library's sources: CI packs the library into
+       ../nupkg, builds this with -p:GhulTestingVersion=<that version>, and
+       compares what it writes with ../dotnet-tests/run.expected. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <GhulCompiler>dotnet ghul-compiler</GhulCompiler>
+    <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)../nupkg</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ghul.runtime" Version="61.*" />
+    <PackageReference Include="ghul.testing" Version="$(GhulTestingVersion)" />
+    <GhulSources Include="../dotnet-tests/tests.ghul" />
+    <GhulSources Include="../tests/threads/cases.ghul" />
+  </ItemGroup>
+</Project>

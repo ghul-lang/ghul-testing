@@ -13,3 +13,7 @@ tests/*/out/
 
 # the .NET test run's output, compared with run.expected
 dotnet-tests/run.out
+
+# the packed library, and the package test run's output
+nupkg/
+package-tests/run.out
