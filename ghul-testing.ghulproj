@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The library as a .NET package, ghul.testing, for a .NET project to
+       reference; wasm and llvm projects take the sources instead, through
+       ghul-project.json. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <DebugType>embedded</DebugType>
+
+    <Title>ghūl testing</Title>
+    <PackageId>ghul.testing</PackageId>
+    <Authors>degory</Authors>
+    <Description>The test runner for ghūl programs: finds the tests marked @test(), runs them, and reports in TAP or text, with helpers for writing them</Description>
+    <PackageDescription>The test runner for ghūl programs: finds the tests marked @test(), runs them, and reports in TAP or text, with helpers for writing them</PackageDescription>
+    <PackageTags>ghul;ghūl;testing;test-runner;tap</PackageTags>
+    <PackageOutputPath>./nupkg</PackageOutputPath>
+    <PackageProjectUrl>https://ghul.dev</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/ghul-lang/ghul-testing</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryBranch>main</RepositoryBranch>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+
+    <PackageIcon>ghul-logo-icon.png</PackageIcon>
+
+    <GhulCompiler>dotnet ghul-compiler</GhulCompiler>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ghul.runtime" Version="61.0.0" />
+
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="LICENSE*" Pack="true" PackagePath="\" />
+
+    <None Include="./images/ghul-logo-icon.png" Pack="true" PackagePath="" />
+
+    <GhulSources Include="src/**/*.ghul" />
+  </ItemGroup>
+</Project>
