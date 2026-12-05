@@ -34,3 +34,31 @@ run("parallel text", ["--parallel", "2", "--format", "text"])
 run("parallel more threads than tests", ["--parallel", "9", "--filter", "Text.*", "--format", "text"])
 run("parallel zero", ["--parallel", "0"])
 run("parallel not a number", ["--parallel", "two"])
+
+// Skipped tests, and tags given by name.
+let tagged_tests = tagged([
+    TEST_CASE("Net.connects", "net.ghul: 1,1", () => (assert true)),
+    TEST_CASE("Net.resolves", "net.ghul: 4,1", () => skip_test("no network # here\nat all")),
+    TEST_CASE("Disk.reads", "disk.ghul: 2,1", () => (assert true), ["slow"])
+], "bootstrap", ["Net.connects", "Net.resolves"])
+
+run_tagged(label: string, arguments: string[]) is
+    write_line("== {label}")
+    let status = RUNNER.run(tagged_tests, arguments)
+    write_line("== status {status}")
+si
+
+run_tagged("skip", [])
+run_tagged("skip text", ["--format", "text"])
+run_tagged("skip parallel", ["--parallel", "2", "--format", "text"])
+run_tagged("tag", ["--tag", "bootstrap", "--list"])
+run_tagged("tag given twice", ["--tag", "bootstrap", "--tag", "slow", "--list"])
+run_tagged("tag and filter", ["--tag", "bootstrap", "--filter", "*.connects", "--list"])
+run_tagged("unknown tag", ["--tag", "none"])
+run_tagged("tag missing value", ["--tag"])
+
+write_line("== tagging a test that does not exist")
+let missing = caught[Ghul.ArgumentException](() is
+    let _ = tagged(tests, "slow", ["Maths.adds", "Gone.b", "Gone.a"])
+si)
+write_line(missing?.message ?? "nothing thrown")

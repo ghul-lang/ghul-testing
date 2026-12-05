@@ -2,19 +2,25 @@
 Probe.Checks._privately
 Probe.Checks.adds
 Probe.Checks.counts
+Probe.Checks.skips
 Probe.Checks.throws
 Probe.global_check
 status 0
 == text
 Probe.Checks.counts failed: six sevens is not 41 (Probe.Checks)
+Probe.Checks.skips skipped: not on this machine (Probe.Checks)
 Probe.Checks.throws threw: not a failed assertion (Probe.Checks)
-3 passed, 2 failed
+3 passed, 2 failed, 1 skipped
 status 1
 == parallel
 Probe.Checks.counts failed: six sevens is not 41 (Probe.Checks)
+Probe.Checks.skips skipped: not on this machine (Probe.Checks)
 Probe.Checks.throws threw: not a failed assertion (Probe.Checks)
-3 passed, 2 failed
+3 passed, 2 failed, 1 skipped
 status 1
+== tag
+2 passed, 0 failed
+status 0
 == together
 TAP version 14
 1..2
@@ -56,5 +62,5 @@ Slow.hangs hung: did not finish within 1 second (slow.ghul: 1,1)
 == status 1
 == timeout zero
 ghul-testing: --timeout needs a number of seconds, at least 1: 0
-arguments: [--filter <pattern>]... [--shard <i>/<n>] [--parallel <n>] [--timeout <seconds>] [--list] [--format tap|text]
+arguments: [--filter <pattern>]... [--tag <tag>]... [--shard <i>/<n>] [--parallel <n>] [--timeout <seconds>] [--list] [--format tap|text]
 == status 2
