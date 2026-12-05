@@ -70,4 +70,24 @@ namespace Testing is
 
         return true
     si
+
+    /// Ends the test that calls it, which the runner reports as skipped,
+    /// with `reason`. A skipped test neither passes nor fails, and does not
+    /// fail the run.
+    ///
+    /// - reason: why the test does not run, written beside it in the report
+    skip_test(reason: string) is
+        throw SkipException(reason)
+    si
+
+    /// What `skip_test` throws to end a test. The runner reports a test that
+    /// throws it as skipped, with its message as the reason.
+    class SkipException: Ghul.Exception is
+        /// A skip with `reason`.
+        ///
+        /// - reason: why the test does not run
+        init(reason: string) is
+            super.init(reason)
+        si
+    si
 si

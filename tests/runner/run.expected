@@ -96,3 +96,38 @@ line "two" (text.ghul: 9,1)
 == status 2
 == parallel not a number
 == status 2
+== skip
+TAP version 14
+1..3
+ok 1 - Net.connects
+ok 2 - Net.resolves # SKIP no network   here at all
+ok 3 - Disk.reads
+== status 0
+== skip text
+Net.resolves skipped: no network # here
+at all (net.ghul: 4,1)
+2 passed, 0 failed, 1 skipped
+== status 0
+== skip parallel
+Net.resolves skipped: no network # here
+at all (net.ghul: 4,1)
+2 passed, 0 failed, 1 skipped
+== status 0
+== tag
+Net.connects
+Net.resolves
+== status 0
+== tag given twice
+Net.connects
+Net.resolves
+Disk.reads
+== status 0
+== tag and filter
+Net.connects
+== status 0
+== unknown tag
+== status 2
+== tag missing value
+== status 2
+== tagging a test that does not exist
+no test is named Gone.a, Gone.b, to tag slow

@@ -1,6 +1,6 @@
 // Tests found through .NET's reflection: an instance test, a private one, a
-// static one and a global function, one failing by a failed assertion and one
-// in error by throwing anything else.
+// static one and a global function, one failing by a failed assertion, one
+// in error by throwing anything else, and one skipping itself.
 namespace Probe is
     class Checks is
         _base: int
@@ -29,6 +29,11 @@ namespace Probe is
             throw Ghul.InvalidOperationException("not a failed assertion")
         si
 
+        @test()
+        skips() is
+            Testing.skip_test("not on this machine")
+        si
+
         not_a_test() is
             throw Ghul.InvalidOperationException("never run")
         si
@@ -46,6 +51,9 @@ namespace Probe is
         IO.Std.write_line("status {Testing.RUNNER.run(Testing.DISCOVERY.tests(), ["--format", "text"])}")
         IO.Std.write_line("== parallel")
         IO.Std.write_line("status {Testing.RUNNER.run(Testing.DISCOVERY.tests(), ["--parallel", "4", "--format", "text"])}")
+
+        IO.Std.write_line("== tag")
+        IO.Std.write_line("status {Testing.RUNNER.run(Testing.tagged(Testing.DISCOVERY.tests(), "quick", ["Probe.Checks.adds", "Probe.global_check"]), ["--tag", "quick", "--format", "text"])}")
 
         ThreadCases.CASES.run_all()
 

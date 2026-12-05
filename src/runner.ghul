@@ -24,16 +24,80 @@ namespace Testing is
         /// Runs the test.
         body: () -> void
 
-        /// A test named `name`, reported at `location`, run by `body`.
+        /// The test's tags, which `--tag` selects by.
+        tags: string[]
+
+        /// A test named `name`, reported at `location`, run by `body`, with
+        /// no tags.
         ///
         /// - name: the test's qualified name
         /// - location: the location to report for it
         /// - body: the code that runs it
         init(name: string, location: string, body: () -> void) is
+            self.init(name, location, body, LIST[string]())
+        si
+
+        /// A test named `name`, reported at `location`, run by `body`, and
+        /// carrying `tags`.
+        ///
+        /// - name: the test's qualified name
+        /// - location: the location to report for it
+        /// - body: the code that runs it
+        /// - tags: the tags `--tag` selects it by
+        init(name: string, location: string, body: () -> void, tags: string[]) is
             self.name = name
             self.location = location
             self.body = body
+            self.tags = tags
         si
+
+        /// The same test, carrying `tag` as well as its own tags.
+        ///
+        /// - tag: the tag to add
+        with_tag(tag: string) -> TEST_CASE is
+            let all = LIST[string](tags)
+            all.add(tag)
+
+            return TEST_CASE(name, location, body, all)
+        si
+    si
+
+    /// Answers `tests` with `tag` added to each test named in `names`, in the
+    /// same order. Throws `Ghul.ArgumentException` naming any name in `names`
+    /// that no test has, so a renamed or removed test can't silently leave
+    /// the tag.
+    ///
+    /// - tests: the tests
+    /// - tag: the tag to add
+    /// - names: the qualified names of the tests to tag
+    tagged(tests: Collections.Iterable[TEST_CASE], tag: string, names: Collections.Iterable[string]) -> TEST_CASE[] is
+        let wanted = Collections.SET[string](names)
+        let found = Collections.SET[string]()
+        let result = LIST[TEST_CASE]()
+
+        for test in tests do
+            if wanted.contains(test.name) then
+                found.add(test.name)
+                result.add(test.with_tag(tag))
+            else
+                result.add(test)
+            fi
+        od
+
+        let missing = LIST[string]()
+
+        for name in wanted do
+            if !found.contains(name) then
+                missing.add(name)
+            fi
+        od
+
+        if missing.count > 0 then
+            missing.sort((a: string, b: string) -> int => string.compare_ordinal(a, b))
+            throw Ghul.ArgumentException("no test is named {missing |> string(", ")}, to tag {tag}")
+        fi
+
+        return result
     si
 
     /// Runs tests and reports each, in the order given.
@@ -42,6 +106,9 @@ namespace Testing is
     /// - `--filter <pattern>` runs only the tests whose name matches the
     ///   pattern, in which `*` matches any run of characters and `?` any one;
     ///   given more than once, a test that matches any of them runs
+    /// - `--tag <tag>` runs only the tests that carry the tag; given more
+    ///   than once, a test that carries any of them runs. With `--filter`
+    ///   too, a test has to pass both
     /// - `--shard <i>/<n>` runs the i-th of n slices of the selected tests,
     ///   counting from 1, so that n processes run them all between them
     /// - `--list` writes the selected tests' names instead of running them
@@ -57,9 +124,12 @@ namespace Testing is
     ///   cannot be stopped. Not on wasm, which has no thread to watch from
     /// - `--format tap` (the default) writes TAP version 14; `--format text`
     ///   writes each failure and a summary
+    ///
+    /// A test that calls `skip_test` is reported as skipped: it neither
+    /// passes nor fails.
     class RUNNER is
-        /// Runs the selected `tests` and returns the exit status: 0 when every
-        /// test passed, 1 when any failed, and 2 when an argument is not
+        /// Runs the selected `tests` and returns the exit status: 0 when no
+        /// test failed, 1 when any failed, and 2 when an argument is not
         /// understood or no test is selected.
         ///
         /// - tests: the tests, in the order they run
@@ -78,7 +148,7 @@ namespace Testing is
             let position mut = 0
 
             for test in tests do
-                if options.matches(test.name) then
+                if options.matches(test.name) /\ options.has_tag(test.tags) then
                     if options.in_shard(position) then
                         selected.add(test)
                     fi
@@ -118,7 +188,7 @@ namespace Testing is
                 return 1
             fi
 
-            report.finish(tally.passed, tally.failed)
+            report.finish(tally.passed, tally.failed, tally.skipped)
 
             return if tally.failed == 0 then 0 else 1 fi
         si
@@ -172,6 +242,9 @@ namespace Testing.Internal is
         /// How many tests failed so far.
         failed: int
 
+        /// How many tests were skipped so far.
+        skipped: int
+
         /// Whether the run was stopped by a test that did not finish.
         stopped: bool
 
@@ -179,14 +252,18 @@ namespace Testing.Internal is
             _report = report
         si
 
-        /// Reports the next test, which threw `failure`, or passed where it is null.
+        /// Reports the next test, which threw `failure`, or passed where it is
+        /// null; a `Testing.SkipException` reports it as skipped.
         ///
         /// - test: the test
         /// - failure: what it threw, or null
         record(test: TEST_CASE, failure: Ghul.Exception?) is
             _number = _number + 1
 
-            if let f = failure then
+            if let skip: Testing.SkipException = failure then
+                skipped = skipped + 1
+                _report.skipped(_number, test, skip.message)
+            elif let f = failure then
                 failed = failed + 1
                 _report.failed(_number, test, f)
             else
@@ -345,8 +422,12 @@ namespace Testing.Internal is
         /// Called after the test numbered `number`, counting from 1, throws `failure`.
         failed(number: int, test: TEST_CASE, failure: Ghul.Exception)
 
+        /// Called after the test numbered `number`, counting from 1, skips
+        /// itself, giving `reason`.
+        skipped(number: int, test: TEST_CASE, reason: string)
+
         /// Called once, after the last test.
-        finish(passed: int, failed: int)
+        finish(passed: int, failed: int, skipped: int)
 
         /// Called in place of `finish` when the test numbered `number` has
         /// not finished after `seconds`, which ends the run.
@@ -383,8 +464,17 @@ namespace Testing.Internal is
             Std.write_line("  ...")
         si
 
-        finish(passed: int, failed: int) is
+        skipped(number: int, test: TEST_CASE, reason: string) is
+            Std.write_line("ok {number} - {test.name} # SKIP {_directive_text(reason)}")
         si
+
+        finish(passed: int, failed: int, skipped: int) is
+        si
+
+        // A SKIP directive's text ends at the line; a `#` or a line break in
+        // it would read as another directive or another line.
+        _directive_text(text: string) -> string =>
+            text.replace('\n', ' ').replace('\r', ' ').replace('#', ' ')
 
         hung(number: int, test: TEST_CASE, seconds: int, passed: int, failed: int) is
             Std.write_line("not ok {number} - {test.name}")
@@ -444,8 +534,16 @@ namespace Testing.Internal is
             Std.write_line("{test.name} {kind}: {failure.message} ({test.location})")
         si
 
-        finish(passed: int, failed: int) is
-            Std.write_line("{passed} passed, {failed} failed")
+        skipped(number: int, test: TEST_CASE, reason: string) is
+            Std.write_line("{test.name} skipped: {reason} ({test.location})")
+        si
+
+        finish(passed: int, failed: int, skipped: int) is
+            if skipped == 0 then
+                Std.write_line("{passed} passed, {failed} failed")
+            else
+                Std.write_line("{passed} passed, {failed} failed, {skipped} skipped")
+            fi
         si
 
         hung(number: int, test: TEST_CASE, seconds: int, passed: int, failed: int) is
@@ -460,7 +558,7 @@ namespace Testing.Internal is
     class RUN_OPTIONS is
         /// What `RUNNER.run` accepts, as written in an error report.
         usage: string static =>
-            "arguments: [--filter <pattern>]... [--shard <i>/<n>] [--parallel <n>] [--timeout <seconds>] [--list] [--format tap|text]"
+            "arguments: [--filter <pattern>]... [--tag <tag>]... [--shard <i>/<n>] [--parallel <n>] [--timeout <seconds>] [--list] [--format tap|text]"
 
         /// Why the arguments were refused, or null where they were not.
         problem: string?
@@ -482,6 +580,7 @@ namespace Testing.Internal is
         threaded: bool => parallel > 1 \/ timeout_seconds > 0
 
         _filters: LIST[string]
+        _tags: LIST[string]
         _shard: int
         _shards: int
 
@@ -490,6 +589,7 @@ namespace Testing.Internal is
         /// - arguments: the command-line arguments
         init(arguments: string[]) is
             _filters = LIST[string]()
+            _tags = LIST[string]()
             _shard = 1
             _shards = 1
             parallel = 1
@@ -501,7 +601,7 @@ namespace Testing.Internal is
 
                 if argument =~ "--list" then
                     list = true
-                elif argument =~ "--filter" \/ argument =~ "--shard" \/ argument =~ "--format" \/ argument =~ "--parallel" \/ argument =~ "--timeout" then
+                elif argument =~ "--filter" \/ argument =~ "--tag" \/ argument =~ "--shard" \/ argument =~ "--format" \/ argument =~ "--parallel" \/ argument =~ "--timeout" then
                     if i + 1 >= arguments.count then
                         problem = "{argument} needs a value"
                         return
@@ -513,6 +613,8 @@ namespace Testing.Internal is
 
                     if argument =~ "--filter" then
                         _filters.add(value)
+                    elif argument =~ "--tag" then
+                        _tags.add(value)
                     elif argument =~ "--format" then
                         if value =~ "text" then
                             text = true
@@ -562,6 +664,23 @@ namespace Testing.Internal is
 
             for filter in _filters do
                 if GLOB.matches(filter, name) then
+                    return true
+                fi
+            od
+
+            return false
+        si
+
+        /// Whether a test carrying `tags` passes the `--tag` options.
+        ///
+        /// - tags: the test's tags
+        has_tag(tags: string[]) -> bool is
+            if _tags.count == 0 then
+                return true
+            fi
+
+            for tag in tags do
+                if _tags.contains(tag) then
                     return true
                 fi
             od
