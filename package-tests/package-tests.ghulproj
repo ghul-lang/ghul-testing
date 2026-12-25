@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ghul.runtime" Version="61.*" />
+    <PackageReference Include="ghul.runtime" Version="64.*" />
     <PackageReference Include="ghul.testing" Version="$(GhulTestingVersion)" />
     <GhulSources Include="../dotnet-tests/tests.ghul" />
     <GhulSources Include="../tests/threads/cases.ghul" />

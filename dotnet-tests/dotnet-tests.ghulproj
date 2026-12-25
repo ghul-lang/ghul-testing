@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ghul.runtime" Version="61.*" />
+    <PackageReference Include="ghul.runtime" Version="64.*" />
     <GhulSources Include="*.ghul" />
     <GhulSources Include="../tests/threads/cases.ghul" />
     <GhulSources Include="../src/**/*.ghul" />
