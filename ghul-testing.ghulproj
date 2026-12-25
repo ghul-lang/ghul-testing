@@ -28,7 +28,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ghul.runtime" Version="64.6.0" />
+    <PackageReference Include="ghul.runtime" Version="64.6.1" />
 
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="LICENSE*" Pack="true" PackagePath="\" />
